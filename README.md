@@ -1,0 +1,118 @@
+# nvim-markdown-viewer
+
+A rendered Markdown view for Neovim: clean typography, drawn tables and highlighted code, in the buffer you are editing.
+
+- Headings, bold, italic, inline code, links, lists, task lists and block quotes in color, with the markup hidden
+- Links shown as their label only, and clickable
+- Tables drawn as a grid that fills the window, or the width up to `'colorcolumn'` if you set one
+- Horizontal rules drawn across the same width, and text wrapped at it
+- Wrapped list items indented under their text
+- Fenced code blocks without their fences, syntax highlighted
+- A built-in dark and light theme, or the colors of your own colorscheme
+- Per window: edit the source on one side with a live rendered preview on the other
+- The source comes back, still colored, in the window you are inserting in
+
+The view renders in place: the buffer stays your file and stays editable.
+
+## Requirements
+
+- Neovim 0.11 or newer
+- A terminal with true color
+- Tree-sitter parsers for the languages you want highlighted inside code blocks. Neovim bundles Markdown, Lua, C, Vim script and a few others; [nvim-treesitter](https://github.com/nvim-treesitter/nvim-treesitter) installs the rest.
+
+## Install
+
+With lazy.nvim:
+
+```lua
+{
+  'tuunit/nvim-markdown-viewer',
+  ft = 'markdown',
+  opts = { auto = true },
+}
+```
+
+## Use
+
+| Command | Effect |
+| --- | --- |
+| `:MarkdownView` | Toggle the view in the current window |
+| `:MarkdownView on` / `off` | Turn it on or off in the current window |
+| `:MarkdownView split` | Keep the source here and open a rendered preview to the right |
+
+The view is per window. The same file can be rendered in one window and shown as source in another, and the preview updates as you type. Turning the view off in the last window that shows it hands the buffer back to Neovim's normal highlighting.
+
+From Lua, with `local viewer = require('markdown-viewer')`:
+
+- `viewer.toggle(win)`, `viewer.enable_win(win)`, `viewer.disable_win(win)` and `viewer.split()` act on one window.
+- `viewer.enable(buf)` and `viewer.disable(buf)` act on every window of a buffer.
+- `viewer.is_view(win)` and `viewer.is_enabled(buf)` report the state.
+
+## Links
+
+A link shows its label; the target is hidden.
+
+- **Ctrl+click** opens the link from inside Neovim. Web addresses and non-Markdown files go to the system opener, Markdown files open in Neovim, and `#anchor` links jump to the heading.
+- **Cmd+click** is handled by your terminal, not Neovim: labels are emitted as terminal hyperlinks (OSC 8), which iTerm2, Ghostty, kitty and WezTerm open on Cmd+click. Terminal.app does not support them.
+- `gx` on a link opens it too.
+
+Links inside tables show their label but are not clickable.
+
+## Configure
+
+`setup()` is optional. These are the defaults:
+
+```lua
+require('markdown-viewer').setup({
+  -- Enable the view for every Markdown buffer.
+  auto = false,
+  -- Where colors come from:
+  --   'builtin':     the plugin's own dark and light palettes
+  --   'colorscheme': your Neovim colorscheme's tree-sitter groups
+  theme = 'builtin',
+  -- Paint the builtin theme's page background. false keeps your own background.
+  background = true,
+  -- Show the source (colored, markers visible) in the window you are inserting in.
+  raw_in_insert = true,
+  -- The widest the content may get: text wraps here, tables and rules stop here. It never
+  -- exceeds the window either way.
+  --   'colorcolumn': stop before the window's 'colorcolumn', if one is set
+  --   a number:      that many columns
+  --   false:         the full window
+  max_width = 'colorcolumn',
+  -- Stretch tables to the available width.
+  table = { fill = true },
+  -- Clicks that open the link under the mouse. Cmd+click only reaches Neovim in GUIs; in a
+  -- terminal the terminal itself opens the link.
+  open_link_keys = { '<C-LeftMouse>', '<D-LeftMouse>' },
+  -- Window options while the view is on; the previous values come back when it goes off.
+  win_options = {
+    conceallevel = 2,
+    concealcursor = 'nvc',
+    wrap = true,
+    linebreak = true,
+    breakindent = true,
+    showbreak = 'NONE', -- no 'showbreak' marker on rows the view wraps
+  },
+  -- Builtin palette overrides per 'background'.
+  colors = {
+    -- dark = { md_heading = '#ff9e64' },
+  },
+})
+```
+
+## Themes
+
+**`theme = 'builtin'`** uses the plugin's own palette, dark or light following `'background'`. The palette tokens are listed in `lua/markdown-viewer/theme.lua` and can be overridden through `colors`. Scopes map to highlight groups named `@mdview.<scope>`, for example `@mdview.markup.heading.1` or `@mdview.keyword`.
+
+**`theme = 'colorscheme'`** uses whatever your Neovim colorscheme defines. Text and code are highlighted with the standard tree-sitter groups (`@markup.heading.1.markdown`, `@markup.strong`, `@keyword.lua`, ...), so the view matches the rest of your editor and follows `:colorscheme` changes. Your window background is kept.
+
+In both themes the table frame and rules use `MdViewBorder` and `MdViewRule`. With the colorscheme theme they link to `Comment`.
+
+## Limits
+
+- A table wider than the window wraps instead of shrinking its columns.
+
+## Acknowledgements
+
+Inspired by the Markdown renderer in [opencode](https://github.com/anomalyco/opencode) (MIT), which the built-in theme and highlight queries are adapted from. The queries derive from nvim-treesitter (Apache-2.0) and tree-sitter-markdown.
