@@ -9,10 +9,12 @@ local config = {
   -- Enable the view for every Markdown buffer.
   auto = false,
   -- Where colors come from:
-  --   'builtin':     the plugin's own dark and light palettes
+  --   'auto':        the theme that matches your Neovim colorscheme, else 'opencode'
+  --   a theme name:  'catppuccin', 'dracula', 'gruvbox', 'nord', 'opencode', 'rose-pine',
+  --                  'solarized', 'tokyo-night', or one of your own
   --   'colorscheme': your Neovim colorscheme's tree-sitter groups
-  theme = 'builtin',
-  -- Paint the builtin theme's page background. false keeps your own background.
+  theme = 'auto',
+  -- Paint the theme's page background. false keeps your own background.
   background = true,
   -- Show the source (colored, markers visible) in the window you are inserting in.
   raw_in_insert = true,
@@ -38,8 +40,8 @@ local config = {
     -- get in the way. 'NONE' switches it off for the window.
     showbreak = 'NONE',
   },
-  -- Builtin palette overrides per 'background', e.g. { dark = { md_heading = '#ff0000' } }.
-  -- See lua/markdown-viewer/theme.lua for the token names.
+  -- Palette overrides per 'background', e.g. { dark = { md_heading = '#ff0000' } }.
+  -- See lua/markdown-viewer/themes/opencode.lua for the token names.
   colors = {},
 }
 
@@ -219,7 +221,7 @@ local function style(win)
     saved[name] = get(win, name)
     set(win, name, value)
   end
-  -- The builtin theme brings its own text color and page; a colorscheme keeps the window's.
+  -- A theme brings its own text color and page; a colorscheme keeps the window's.
   if config.theme ~= 'colorscheme' then
     local winhl = get(win, 'winhighlight')
     saved.winhighlight = winhl
@@ -479,17 +481,42 @@ function M.split()
   update()
 end
 
+-- Brings everything on screen in line with changed settings.
+local function restart()
+  if not ready then
+    return
+  end
+  theme.apply(config)
+  epoch = epoch + 1
+  -- Window styling depends on the theme: take it off and let update put it back on.
+  for _, win in ipairs(api.nvim_list_wins()) do
+    unstyle(win)
+  end
+  update()
+end
+
+--- The names of all themes.
+M.themes = theme.names
+
+--- Switches the theme for this session. Returns whether there is one of that name.
+function M.set_theme(name)
+  local problems = theme.problems({ theme = name })
+  if #problems > 0 then
+    vim.notify('markdown-viewer: ' .. table.concat(problems, '\n'), vim.log.levels.ERROR)
+    return false
+  end
+  config.theme = name
+  restart()
+  return true
+end
+
 function M.setup(opts)
   config = vim.tbl_deep_extend('force', config, opts or {})
-  if ready then
-    theme.apply(config)
-    epoch = epoch + 1
-    -- Window styling depends on the theme: take it off and let update put it back on.
-    for _, win in ipairs(api.nvim_list_wins()) do
-      unstyle(win)
-    end
-    update()
+  local problems = theme.problems(config)
+  if #problems > 0 then
+    vim.notify('markdown-viewer: ' .. table.concat(problems, '\n'), vim.log.levels.ERROR)
   end
+  restart()
   api.nvim_clear_autocmds({ group = group, event = 'FileType', pattern = 'markdown' })
   if config.auto then
     api.nvim_create_autocmd('FileType', {

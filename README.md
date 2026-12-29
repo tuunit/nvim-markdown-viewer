@@ -1,5 +1,7 @@
 # nvim-markdown-viewer
 
+![Demo](demo.png)
+
 A rendered Markdown view for Neovim: clean typography, drawn tables and highlighted code, in the buffer you are editing.
 
 - Headings, bold, italic, inline code, links, lists, task lists and block quotes in color, with the markup hidden
@@ -8,7 +10,7 @@ A rendered Markdown view for Neovim: clean typography, drawn tables and highligh
 - Horizontal rules drawn across the same width, and text wrapped at it
 - Wrapped list items indented under their text
 - Fenced code blocks without their fences, syntax highlighted
-- A built-in dark and light theme, or the colors of your own colorscheme
+- Ready-made themes, each dark and light and picked to match your colorscheme, or the colors of your own colorscheme
 - Per window: edit the source on one side with a live rendered preview on the other
 - The source comes back, still colored, in the window you are inserting in
 
@@ -38,6 +40,7 @@ With lazy.nvim:
 | --- | --- |
 | `:MarkdownView` | Toggle the view in the current window |
 | `:MarkdownView on` / `off` | Turn it on or off in the current window |
+| `:MarkdownView theme NAME` | Switch the theme for this session |
 | `:MarkdownView split` | Keep the source here and open a rendered preview to the right |
 
 The view is per window. The same file can be rendered in one window and shown as source in another, and the preview updates as you type. Turning the view off in the last window that shows it hands the buffer back to Neovim's normal highlighting.
@@ -46,6 +49,7 @@ From Lua, with `local viewer = require('markdown-viewer')`:
 
 - `viewer.toggle(win)`, `viewer.enable_win(win)`, `viewer.disable_win(win)` and `viewer.split()` act on one window.
 - `viewer.enable(buf)` and `viewer.disable(buf)` act on every window of a buffer.
+- `viewer.set_theme(name)` switches the theme and `viewer.themes()` lists them.
 - `viewer.is_view(win)` and `viewer.is_enabled(buf)` report the state.
 
 ## Links
@@ -67,10 +71,12 @@ require('markdown-viewer').setup({
   -- Enable the view for every Markdown buffer.
   auto = false,
   -- Where colors come from:
-  --   'builtin':     the plugin's own dark and light palettes
+  --   'auto':        the theme that matches your Neovim colorscheme, else 'opencode'
+  --   a theme name:  'catppuccin', 'dracula', 'gruvbox', 'nord', 'opencode', 'rose-pine',
+  --                  'solarized', 'tokyo-night', or one of your own
   --   'colorscheme': your Neovim colorscheme's tree-sitter groups
-  theme = 'builtin',
-  -- Paint the builtin theme's page background. false keeps your own background.
+  theme = 'auto',
+  -- Paint the theme's page background. false keeps your own background.
   background = true,
   -- Show the source (colored, markers visible) in the window you are inserting in.
   raw_in_insert = true,
@@ -94,7 +100,7 @@ require('markdown-viewer').setup({
     breakindent = true,
     showbreak = 'NONE', -- no 'showbreak' marker on rows the view wraps
   },
-  -- Builtin palette overrides per 'background'.
+  -- Palette overrides per 'background'.
   colors = {
     -- dark = { md_heading = '#ff9e64' },
   },
@@ -103,17 +109,55 @@ require('markdown-viewer').setup({
 
 ## Themes
 
-**`theme = 'builtin'`** uses the plugin's own palette, dark or light following `'background'`. The palette tokens are listed in `lua/markdown-viewer/theme.lua` and can be overridden through `colors`. Scopes map to highlight groups named `@mdview.<scope>`, for example `@mdview.markup.heading.1` or `@mdview.keyword`.
+By default (`theme = 'auto'`) the view uses the theme that matches your Neovim colorscheme, and `opencode` when there is none. Variants count as their family: `tokyonight-storm` gets `tokyo-night`, `catppuccin-latte` gets `catppuccin`. The view follows when you switch colorschemes.
+
+To pick one yourself, set `theme` to one of these names. Each has a dark and a light variant, picked by `'background'`:
+
+| Name | Dark | Light | Source | License |
+|:--|:--|:--|:--|:--|
+| [`opencode`](lua/markdown-viewer/themes/opencode.lua) | the default | the same | [opencode](https://github.com/anomalyco/opencode) | [MIT](https://github.com/anomalyco/opencode/blob/HEAD/LICENSE) |
+| [`gruvbox`](lua/markdown-viewer/themes/gruvbox.lua) | Gruvbox dark | Gruvbox light | [Gruvbox](https://github.com/morhetz/gruvbox) | [MIT](https://github.com/morhetz/gruvbox#license) |
+| [`catppuccin`](lua/markdown-viewer/themes/catppuccin.lua) | Mocha | Latte | [Catppuccin](https://github.com/catppuccin/catppuccin) | [MIT](https://github.com/catppuccin/catppuccin/blob/HEAD/LICENSE) |
+| [`tokyo-night`](lua/markdown-viewer/themes/tokyo-night.lua) | Night | Day | [tokyonight.nvim](https://github.com/folke/tokyonight.nvim) | [Apache-2.0](https://github.com/folke/tokyonight.nvim/blob/HEAD/LICENSE) |
+| [`nord`](lua/markdown-viewer/themes/nord.lua) | Nord | unofficial, Nord has no light palette | [Nord](https://github.com/nordtheme/nord) | [MIT](https://github.com/nordtheme/nord/blob/HEAD/license) |
+| [`dracula`](lua/markdown-viewer/themes/dracula.lua) | Dracula | Alucard | [Dracula](https://github.com/dracula/dracula-theme) | [MIT](https://github.com/dracula/dracula-theme/blob/HEAD/LICENSE) |
+| [`rose-pine`](lua/markdown-viewer/themes/rose-pine.lua) | Rosé Pine | Dawn | [Rosé Pine](https://github.com/rose-pine/rose-pine-theme) | [MIT](https://github.com/rose-pine/rose-pine-theme/blob/HEAD/LICENSE) |
+| [`solarized`](lua/markdown-viewer/themes/solarized.lua) | Solarized dark | Solarized light | [Solarized](https://github.com/altercation/solarized) | [MIT](https://github.com/altercation/solarized/blob/HEAD/LICENSE) |
+
+The palettes belong to their authors. Each theme file carries the license text of its source at the top. They are the same palettes [squint](https://github.com/tuunit/squint#themes) ships.
+
+```lua
+require('markdown-viewer').setup({
+  theme = 'gruvbox',
+  -- Optional: change single colors on top of the theme.
+  colors = {
+    dark = { md_heading = '#ff9e64' },
+    light = { md_heading = '#b15c00' },
+  },
+})
+```
+
+`:MarkdownView theme gruvbox` tries one without touching your config, and `:MarkdownView theme auto` goes back to matching. `'builtin'` is another name for `'opencode'`.
+
+**Change single colors** with `colors`, on top of whichever theme is in use. The names are those in [`opencode.lua`](lua/markdown-viewer/themes/opencode.lua).
+
+**Add your own theme** by copying one of the files to `lua/markdown-viewer/themes/NAME.lua` in your Neovim config directory. Colors it leaves out come from the default theme; `diff_*_bg` are derived from its `background` instead.
+
+A theme's page background is painted unless you set `background = false`. Scopes map to highlight groups named `@mdview.<scope>`, for example `@mdview.markup.heading.1` or `@mdview.keyword`.
 
 **`theme = 'colorscheme'`** uses whatever your Neovim colorscheme defines. Text and code are highlighted with the standard tree-sitter groups (`@markup.heading.1.markdown`, `@markup.strong`, `@keyword.lua`, ...), so the view matches the rest of your editor and follows `:colorscheme` changes. Your window background is kept.
 
-In both themes the table frame and rules use `MdViewBorder` and `MdViewRule`. With the colorscheme theme they link to `Comment`.
+Either way the table frame and rules use `MdViewBorder` and `MdViewRule`. With `theme = 'colorscheme'` they link to `Comment`.
 
 ## Limits
 
 - A table with too many columns for the window (each needs about five characters) still overflows.
 - With `wrap = false` in `win_options`, wide tables are not wrapped either.
 
+## Related
+
+[squint](https://github.com/tuunit/squint) applies the same rendering rules and palettes in the terminal: `squint README.md` prints or pages a rendered file. See its [README](https://github.com/tuunit/squint/blob/main/README.md).
+
 ## Acknowledgements
 
-Inspired by the Markdown renderer in [opencode](https://github.com/anomalyco/opencode) (MIT), which the built-in theme and highlight queries are adapted from. The queries derive from nvim-treesitter (Apache-2.0) and tree-sitter-markdown.
+Inspired by the Markdown renderer in [opencode](https://github.com/anomalyco/opencode) (MIT), which the default theme and highlight queries are adapted from. The queries derive from nvim-treesitter (Apache-2.0) and tree-sitter-markdown.
