@@ -4,7 +4,7 @@ A rendered Markdown view for Neovim: clean typography, drawn tables and highligh
 
 - Headings, bold, italic, inline code, links, lists, task lists and block quotes in color, with the markup hidden
 - Links shown as their label only, and clickable
-- Tables drawn as a grid that fills the window, or the width up to `'colorcolumn'` if you set one
+- Tables drawn as a grid that fills the window, or the width up to `'colorcolumn'` if you set one, with long cells wrapped inside their column
 - Horizontal rules drawn across the same width, and text wrapped at it
 - Wrapped list items indented under their text
 - Fenced code blocks without their fences, syntax highlighted
@@ -111,7 +111,8 @@ In both themes the table frame and rules use `MdViewBorder` and `MdViewRule`. Wi
 
 ## Limits
 
-- A table wider than the window wraps instead of shrinking its columns.
+- A table with too many columns for the window (each needs about five characters) still overflows.
+- With `wrap = false` in `win_options`, wide tables are not wrapped either.
 
 ## Acknowledgements
 

@@ -180,6 +180,110 @@ local function cell_chunks(line, cs, ce, ops)
   return chunks, total
 end
 
+-- The characters of virtual-text chunks: { text, highlight, width, is blank }.
+local function chars(chunks)
+  local out = {}
+  for _, chunk in ipairs(chunks) do
+    for _, ch in ipairs(vim.fn.split(chunk[1], '\\zs')) do
+      local blank = ch:match('^%s$') ~= nil
+      out[#out + 1] = { blank and ' ' or ch, chunk[2], blank and 1 or width(ch), blank }
+    end
+  end
+  return out
+end
+
+local function longest_word(chunks)
+  local longest, word = 0, 0
+  for _, c in ipairs(chars(chunks)) do
+    word = c[4] and 0 or word + c[3]
+    longest = math.max(longest, word)
+  end
+  return longest
+end
+
+-- Breaks the chunks of a cell into rows of at most `limit` columns, between words where
+-- possible. Returns a list of { chunks, width }.
+local function wrap_cell(chunks, limit)
+  local cs, rows, first = chars(chunks), {}, 1
+  while first <= #cs do
+    local col, i, brk = 0, first, nil
+    while i <= #cs and col + cs[i][3] <= limit do
+      col = col + cs[i][3]
+      if cs[i][4] then
+        brk = i
+      end
+      i = i + 1
+    end
+    local last = i - 1
+    if i <= #cs and not cs[i][4] then
+      -- A word wider than the cell is split.
+      last = brk and brk > first and brk - 1 or math.max(last, first)
+    end
+    local row, used = {}, 0
+    local stop = last
+    while stop > first and cs[stop][4] do
+      stop = stop - 1
+    end
+    for k = first, stop do
+      local c, tail = cs[k], row[#row]
+      if tail and tail[2] == c[2] then
+        tail[1] = tail[1] .. c[1]
+      else
+        row[#row + 1] = { c[1], c[2] }
+      end
+      used = used + c[3]
+    end
+    rows[#rows + 1] = { row, used }
+    first = last + 1
+    while first <= #cs and cs[first][4] do
+      first = first + 1
+    end
+  end
+  return rows
+end
+
+local function sum(list)
+  local total = 0
+  for _, n in ipairs(list) do
+    total = total + n
+  end
+  return total
+end
+
+-- Narrows columns until they take at most `total` together. The widest give way first, and
+-- none gets narrower than its longest word unless there is no room for all the words; then
+-- the longest words are split. No column goes below 2, which a wide character needs.
+local function shrink(widths, words, total)
+  local low, high = words, widths
+  if sum(words) > total then
+    low, high = {}, words
+    for i, w in ipairs(words) do
+      low[i] = math.min(w, 2)
+    end
+  end
+  -- Raise a common limit for all columns as far as the room allows, then hand out what is
+  -- left one by one.
+  local out = vim.deepcopy(low)
+  for limit = 1, math.max(total, 1) do
+    local next_widths = {}
+    for i = 1, #low do
+      next_widths[i] = math.max(low[i], math.min(high[i], limit))
+    end
+    if sum(next_widths) > total then
+      break
+    end
+    out = next_widths
+  end
+  local left = total - sum(out)
+  for i = 1, #out do
+    if left > 0 and out[i] < high[i] then
+      out[i] = out[i] + 1
+      left = left - 1
+    end
+  end
+  return out
+end
+
 local function border(widths, left, mid, right, indent)
   local parts = {}
   for i, w in ipairs(widths) do
@@ -189,7 +293,8 @@ local function border(widths, left, mid, right, indent)
 end
 
 -- Draws a pipe table as a grid: every source row is concealed and replaced by inline
--- virtual text; the frame and row separators are virtual lines.
+-- virtual text; the frame, the row separators and the further rows of wrapped cells are
+-- virtual lines.
 local function layout_table(ctx, node)
   local rows = {}
   for child in node:iter_children() do
@@ -236,6 +341,20 @@ local function layout_table(ctx, node)
 
   local first = rows[1]
   local indent = string.rep(' ', width(first.line:sub(1, first.col)))
+  -- Each column takes a bar and two blanks besides its text, plus a last bar.
+  local room = ctx.width - #indent - 3 * ncol - 1
+  if ctx.wrap and sum(widths) > room then
+    local words = {}
+    for i = 1, ncol do
+      words[i] = 0
+      for _, r in ipairs(rows) do
+        if r.chunks and r.chunks[i] then
+          words[i] = math.max(words[i], longest_word(r.chunks[i]))
+        end
+      end
+    end
+    widths = shrink(widths, words, room)
+  end
   if ctx.fill then
     local total = ncol + 1
     for _, w in ipairs(widths) do
@@ -250,29 +369,47 @@ local function layout_table(ctx, node)
   end
 
   local marks = ctx.marks
-  local function below(row, line)
-    marks[#marks + 1] = { row, 0, { virt_lines = { line } } }
+  local function below(row, lines)
+    if #lines > 0 then
+      marks[#marks + 1] = { row, 0, { virt_lines = lines } }
+    end
   end
   local top = border(widths, '┌', '┬', '┐', indent)
   if first.row > 0 then
-    below(first.row - 1, top)
+    below(first.row - 1, { top })
   else
     marks[#marks + 1] = { 0, 0, { virt_lines = { top }, virt_lines_above = true } }
   end
 
   for n, r in ipairs(rows) do
     local chunks
+    local under = {} -- virtual lines below the row
     if r.kind == 'pipe_table_delimiter_row' then
       chunks = { border(widths, '├', '┼', '┤', '')[2] }
     else
-      chunks = { { '│', BORDER } }
+      local cells, height = {}, 1
       for i = 1, ncol do
-        local pad = widths[i] - (r.widths[i] or 0)
-        local left = align[i] == 'right' and pad or align[i] == 'center' and math.floor(pad / 2) or 0
-        chunks[#chunks + 1] = { string.rep(' ', left + 1), 'MdViewNormal' }
-        vim.list_extend(chunks, r.chunks[i] or {})
-        chunks[#chunks + 1] = { string.rep(' ', pad - left + 1), 'MdViewNormal' }
-        chunks[#chunks + 1] = { '│', BORDER }
+        local used = r.widths[i] or 0
+        cells[i] = used > widths[i] and wrap_cell(r.chunks[i], widths[i]) or { { r.chunks[i] or {}, used } }
+        height = math.max(height, #cells[i])
+      end
+      for y = 1, height do
+        local line = { { '│', BORDER } }
+        for i = 1, ncol do
+          local cell = cells[i][y] or { {}, 0 }
+          local pad = math.max(widths[i] - cell[2], 0)
+          local left = align[i] == 'right' and pad or align[i] == 'center' and math.floor(pad / 2) or 0
+          line[#line + 1] = { string.rep(' ', left + 1), 'MdViewNormal' }
+          vim.list_extend(line, cell[1])
+          line[#line + 1] = { string.rep(' ', pad - left + 1), 'MdViewNormal' }
+          line[#line + 1] = { '│', BORDER }
+        end
+        if y == 1 then
+          chunks = line
+        else
+          table.insert(line, 1, { indent, 'MdViewNormal' })
+          under[#under + 1] = line
+        end
       end
     end
     ctx.drawn[r.row] = true
@@ -280,10 +417,11 @@ local function layout_table(ctx, node)
     marks[#marks + 1] = { r.row, r.col, { virt_text = chunks, virt_text_pos = 'inline' } }
     local next_row = rows[n + 1]
     if not next_row then
-      below(r.row, border(widths, '└', '┴', '┘', indent))
+      under[#under + 1] = border(widths, '└', '┴', '┘', indent)
     elseif r.kind == 'pipe_table_row' and next_row.kind == 'pipe_table_row' then
-      below(r.row, border(widths, '├', '┼', '┤', indent))
+      under[#under + 1] = border(widths, '├', '┼', '┤', indent)
     end
+    below(r.row, under)
   end
 end
 
@@ -458,6 +596,7 @@ function M.render(buf, opts)
     buf = buf,
     width = opts.width,
     fill = opts.fill,
+    wrap = opts.wrap,
     marks = {},
     drawn = {},
     by_row = {},
